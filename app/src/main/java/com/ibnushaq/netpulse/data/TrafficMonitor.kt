@@ -8,44 +8,124 @@ import android.net.TrafficStats
 import android.os.SystemClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 
 /**
- * Monitors real-time WiFi and Mobile Data throughput using Android's TrafficStats API
- * combined with ConnectivityManager to classify the active transport type.
+ * Thread-safe TrafficStats collector that safely monitors WiFi and Mobile Data WITHOUT
+ * requiring PACKAGE_USAGE_STATS or any restricted Android permission.
+ *
+ * Shared between the UI ViewModel and TrafficMonitorService so deltas are recorded
+ * exactly once into SQLite and never double-counted.
  */
 class TrafficMonitor(
     context: Context,
-    private val localStore: LocalTrafficStore
+    private val localStore: LocalTrafficStore,
+    private val database: TrafficDatabase
 ) {
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    fun observeLiveTraffic(intervalMs: Long = 1000L): Flow<LiveTrafficSnapshot> = flow {
-        var prevTotalRx = safeStat(TrafficStats.getTotalRxBytes())
-        var prevTotalTx = safeStat(TrafficStats.getTotalTxBytes())
-        var prevMobileRx = safeStat(TrafficStats.getMobileRxBytes())
-        var prevMobileTx = safeStat(TrafficStats.getMobileTxBytes())
-        var prevElapsedMs = SystemClock.elapsedRealtime()
+    private val lock = Any()
+    private val _serviceRunning = MutableStateFlow(false)
+    val serviceRunning: StateFlow<Boolean> = _serviceRunning.asStateFlow()
 
+    private val _historyChangedVersion = MutableStateFlow(0L)
+    val historyChangedVersion: StateFlow<Long> = _historyChangedVersion.asStateFlow()
+
+    fun setServiceRunning(running: Boolean) {
+        _serviceRunning.value = running
+    }
+
+    /**
+     * Reads current OS TrafficStats counters and records any delta since the last checkpoint
+     * directly into the local SQLite hourly table.
+     */
+    fun captureAndRecordSample(): SampleOutcome {
+        synchronized(lock) {
+            val nowMs = System.currentTimeMillis()
+            val elapsedMs = SystemClock.elapsedRealtime()
+            val current = BootCounterSnapshot(
+                timestampMs = nowMs,
+                elapsedRealtimeMs = elapsedMs,
+                totalRx = safeStat(TrafficStats.getTotalRxBytes()),
+                totalTx = safeStat(TrafficStats.getTotalTxBytes()),
+                mobileRx = safeStat(TrafficStats.getMobileRxBytes()),
+                mobileTx = safeStat(TrafficStats.getMobileTxBytes())
+            )
+
+            // Ensure trackingStart is initialized on first sample
+            localStore.getTrackingSinceMs()
+
+            val previous = localStore.getLastSnapshot()
+            val delta = TrafficDeltaTracker.computeDelta(previous, current)
+            val dtSec = if (previous != null && !delta.didReboot) {
+                ((elapsedMs - previous.elapsedRealtimeMs).coerceAtLeast(250L)) / 1000.0
+            } else {
+                1.0
+            }
+
+            if (delta.hasTraffic) {
+                val slices = TrafficDeltaTracker.splitAcrossHours(
+                    startMs = previous?.timestampMs ?: nowMs,
+                    endMs = nowMs,
+                    wifiDelta = delta.wifiDelta,
+                    mobileDelta = delta.mobileDelta
+                )
+                database.addHourlyTraffic(slices)
+                _historyChangedVersion.value = _historyChangedVersion.value + 1L
+            }
+
+            localStore.saveLastSnapshot(current)
+
+            val netInfo = readNetworkInfo()
+            val downBps = if (previous != null && !delta.didReboot) {
+                ((delta.wifiDelta.rxBytes + delta.mobileDelta.rxBytes) / dtSec).toLong()
+            } else 0L
+            val upBps = if (previous != null && !delta.didReboot) {
+                ((delta.wifiDelta.txBytes + delta.mobileDelta.txBytes) / dtSec).toLong()
+            } else 0L
+
+            return SampleOutcome(
+                networkType = netInfo.type,
+                networkLabel = netInfo.label,
+                downstreamKbps = netInfo.downstreamKbps,
+                downloadBps = downBps,
+                uploadBps = upBps,
+                wifiDelta = delta.wifiDelta,
+                mobileDelta = delta.mobileDelta,
+                bootTotals = BootTotals(
+                    wifi = TrafficBytes(current.wifiRx, current.wifiTx),
+                    mobile = TrafficBytes(current.mobileRx, current.mobileTx),
+                    uptimeMs = elapsedMs
+                )
+            )
+        }
+    }
+
+    fun observeLiveTraffic(intervalMs: Long = 1000L): Flow<LiveTrafficSnapshot> = flow {
         var peakDown = 0L
         var peakUp = 0L
         var sessionWifi = TrafficBytes()
         var sessionMobile = TrafficBytes()
         val history = ArrayDeque<SpeedSample>(MAX_HISTORY)
 
-        // Pre-fill sparkline so the chart always has a smooth baseline.
         val nowInit = System.currentTimeMillis()
         repeat(MAX_HISTORY) { idx ->
             history.addLast(SpeedSample(nowInit - (MAX_HISTORY - idx) * intervalMs, 0L, 0L))
         }
 
-        val initialNetwork = readNetworkInfo()
+        val initial = captureAndRecordSample()
         emit(
             LiveTrafficSnapshot(
-                connectionType = initialNetwork.type,
-                networkLabel = initialNetwork.label,
-                linkDownstreamKbps = initialNetwork.downstreamKbps,
+                connectionType = initial.networkType,
+                networkLabel = initial.networkLabel,
+                downloadBps = initial.downloadBps,
+                uploadBps = initial.uploadBps,
+                bootTotals = initial.bootTotals,
+                linkDownstreamKbps = initial.downstreamKbps,
                 history = history.toList()
             )
         )
@@ -53,73 +133,64 @@ class TrafficMonitor(
         while (true) {
             delay(intervalMs)
 
-            val nowElapsedMs = SystemClock.elapsedRealtime()
-            val dtSec = ((nowElapsedMs - prevElapsedMs).coerceAtLeast(200L)) / 1000.0
-            prevElapsedMs = nowElapsedMs
+            val sample = captureAndRecordSample()
+            if (sample.downloadBps > peakDown) peakDown = sample.downloadBps
+            if (sample.uploadBps > peakUp) peakUp = sample.uploadBps
 
-            val totalRx = safeStat(TrafficStats.getTotalRxBytes())
-            val totalTx = safeStat(TrafficStats.getTotalTxBytes())
-            val mobileRx = safeStat(TrafficStats.getMobileRxBytes())
-            val mobileTx = safeStat(TrafficStats.getMobileTxBytes())
-
-            val dTotalRx = (totalRx - prevTotalRx).coerceAtLeast(0L)
-            val dTotalTx = (totalTx - prevTotalTx).coerceAtLeast(0L)
-            val dMobileRx = (mobileRx - prevMobileRx).coerceAtLeast(0L)
-            val dMobileTx = (mobileTx - prevMobileTx).coerceAtLeast(0L)
-
-            val dWifiRx = (dTotalRx - dMobileRx).coerceAtLeast(0L)
-            val dWifiTx = (dTotalTx - dMobileTx).coerceAtLeast(0L)
-
-            prevTotalRx = totalRx
-            prevTotalTx = totalTx
-            prevMobileRx = mobileRx
-            prevMobileTx = mobileTx
-
-            val netInfo = readNetworkInfo()
-
-            val downBps = (dTotalRx / dtSec).toLong()
-            val upBps = (dTotalTx / dtSec).toLong()
-            if (downBps > peakDown) peakDown = downBps
-            if (upBps > peakUp) peakUp = upBps
-
-            val wifiDelta = TrafficBytes(dWifiRx, dWifiTx)
-            val mobileDelta = TrafficBytes(dMobileRx, dMobileTx)
-            sessionWifi += wifiDelta
-            sessionMobile += mobileDelta
-
-            localStore.addLiveDelta(
-                nowMs = System.currentTimeMillis(),
-                wifiDelta = wifiDelta,
-                mobileDelta = mobileDelta
-            )
+            sessionWifi += sample.wifiDelta
+            sessionMobile += sample.mobileDelta
 
             if (history.size >= MAX_HISTORY) history.removeFirst()
             history.addLast(
                 SpeedSample(
                     timestampMs = System.currentTimeMillis(),
-                    downloadBps = downBps,
-                    uploadBps = upBps
+                    downloadBps = sample.downloadBps,
+                    uploadBps = sample.uploadBps
                 )
             )
 
             emit(
                 LiveTrafficSnapshot(
-                    connectionType = netInfo.type,
-                    networkLabel = netInfo.label,
-                    downloadBps = downBps,
-                    uploadBps = upBps,
+                    connectionType = sample.networkType,
+                    networkLabel = sample.networkLabel,
+                    downloadBps = sample.downloadBps,
+                    uploadBps = sample.uploadBps,
                     peakDownloadBps = peakDown,
                     peakUploadBps = peakUp,
                     sessionWifi = sessionWifi,
                     sessionMobile = sessionMobile,
-                    linkDownstreamKbps = netInfo.downstreamKbps,
+                    bootTotals = sample.bootTotals,
+                    linkDownstreamKbps = sample.downstreamKbps,
                     history = history.toList()
                 )
             )
         }
     }
 
+    fun readCurrentBootTotals(): BootTotals {
+        val totalRx = safeStat(TrafficStats.getTotalRxBytes())
+        val totalTx = safeStat(TrafficStats.getTotalTxBytes())
+        val mobileRx = safeStat(TrafficStats.getMobileRxBytes())
+        val mobileTx = safeStat(TrafficStats.getMobileTxBytes())
+        return BootTotals(
+            wifi = TrafficBytes((totalRx - mobileRx).coerceAtLeast(0L), (totalTx - mobileTx).coerceAtLeast(0L)),
+            mobile = TrafficBytes(mobileRx, mobileTx),
+            uptimeMs = SystemClock.elapsedRealtime()
+        )
+    }
+
     private fun safeStat(value: Long): Long = if (value == TrafficStats.UNSUPPORTED.toLong()) 0L else value
+
+    data class SampleOutcome(
+        val networkType: ConnectionType,
+        val networkLabel: String,
+        val downstreamKbps: Int,
+        val downloadBps: Long,
+        val uploadBps: Long,
+        val wifiDelta: TrafficBytes,
+        val mobileDelta: TrafficBytes,
+        val bootTotals: BootTotals
+    )
 
     private data class NetworkInfo(
         val type: ConnectionType,

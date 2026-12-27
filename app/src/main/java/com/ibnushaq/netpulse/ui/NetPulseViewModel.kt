@@ -4,12 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ibnushaq.netpulse.NetPulseApp
-import com.ibnushaq.netpulse.data.AppUsagePeriod
 import com.ibnushaq.netpulse.data.BucketAggregator
 import com.ibnushaq.netpulse.data.NetPulseUiState
 import com.ibnushaq.netpulse.data.NetworkFilter
 import com.ibnushaq.netpulse.data.StatsPeriod
 import com.ibnushaq.netpulse.data.ThemeMode
+import com.ibnushaq.netpulse.service.TrafficMonitorService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +27,9 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
 
     private val _uiState = MutableStateFlow(
         NetPulseUiState(
-            hasUsagePermission = repository.hasUsageStatsPermission(),
+            isBackgroundMonitorEnabled = localStore.isBackgroundMonitorEnabled(),
+            autoStartOnBoot = localStore.isAutoStartOnBoot(),
+            trackingSinceMs = localStore.getTrackingSinceMs(),
             themeMode = localStore.getThemeMode(),
             hourlyBuckets = BucketAggregator.aggregateIntoSlots(
                 BucketAggregator.buildHourlySlots(System.currentTimeMillis()),
@@ -50,7 +52,11 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
 
     init {
         startLiveTrafficCollection()
+        observeServiceStatus()
         startPeriodicStatsRefresh()
+        if (localStore.isBackgroundMonitorEnabled()) {
+            TrafficMonitorService.start(app)
+        }
     }
 
     private fun startLiveTrafficCollection() {
@@ -63,33 +69,31 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun observeServiceStatus() {
+        viewModelScope.launch {
+            trafficMonitor.serviceRunning.collect { running ->
+                _uiState.update { it.copy(isServiceRunning = running) }
+            }
+        }
+    }
+
     private fun startPeriodicStatsRefresh() {
         viewModelScope.launch {
+            // Load immediately on startup, then refresh every 5s so charts stay lively
             while (isActive) {
-                refreshStats(includeApps = _uiState.value.appUsageList.isEmpty())
-                delay(15_000L)
+                refreshStats()
+                delay(5_000L)
             }
         }
     }
 
     fun onResume() {
-        val granted = repository.hasUsageStatsPermission()
-        val wasGranted = _uiState.value.hasUsagePermission
-        _uiState.update { it.copy(hasUsagePermission = granted) }
-        if (granted && (!wasGranted || _uiState.value.lastUpdatedMs == 0L)) {
-            refreshStats(includeApps = true)
-        } else if (granted) {
-            refreshStats(includeApps = false)
-        }
+        refreshStats()
     }
 
-    fun refreshStats(includeApps: Boolean = true) {
-        val hasPerm = repository.hasUsageStatsPermission()
-        _uiState.update { it.copy(hasUsagePermission = hasPerm) }
-        if (!hasPerm) return
-
+    fun refreshStats() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            _uiState.update { it.copy(isRefreshing = true) }
             try {
                 val bundle = repository.loadAllStats()
                 _uiState.update { state ->
@@ -97,46 +101,40 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
                         isRefreshing = false,
                         lastUpdatedMs = System.currentTimeMillis(),
                         todaySummary = bundle.todaySummary,
+                        monthTotalWifi = bundle.monthWifi,
+                        monthTotalMobile = bundle.monthMobile,
+                        trackingSinceMs = bundle.trackingSinceMs,
                         hourlyBuckets = bundle.hourly,
                         dailyBuckets = bundle.daily,
                         weeklyBuckets = bundle.weekly
                     )
                 }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isRefreshing = false,
-                        errorMessage = "Gagal memuat statistik jaringan."
-                    )
-                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isRefreshing = false) }
             }
-        }
-
-        if (includeApps) {
-            loadAppUsage(_uiState.value.selectedAppPeriod)
         }
     }
 
-    fun loadAppUsage(period: AppUsagePeriod = _uiState.value.selectedAppPeriod) {
-        val hasPerm = repository.hasUsageStatsPermission()
-        if (!hasPerm) {
-            _uiState.update { it.copy(hasUsagePermission = false, isLoadingApps = false) }
-            return
+    fun setBackgroundMonitorEnabled(enabled: Boolean) {
+        localStore.setBackgroundMonitorEnabled(enabled)
+        _uiState.update { it.copy(isBackgroundMonitorEnabled = enabled) }
+        if (enabled) {
+            TrafficMonitorService.start(app)
+        } else {
+            TrafficMonitorService.stop(app)
         }
+    }
 
+    fun setAutoStartOnBoot(enabled: Boolean) {
+        localStore.setAutoStartOnBoot(enabled)
+        _uiState.update { it.copy(autoStartOnBoot = enabled) }
+    }
+
+    fun resetHistory() {
         viewModelScope.launch {
-            _uiState.update { it.copy(selectedAppPeriod = period, isLoadingApps = true) }
-            try {
-                val list = repository.loadAppUsage(period)
-                _uiState.update {
-                    it.copy(
-                        appUsageList = list,
-                        isLoadingApps = false
-                    )
-                }
-            } catch (_: Exception) {
-                _uiState.update { it.copy(isLoadingApps = false) }
-            }
+            repository.resetAllHistory()
+            trafficMonitor.captureAndRecordSample()
+            refreshStats()
         }
     }
 
@@ -158,10 +156,6 @@ class NetPulseViewModel(application: Application) : AndroidViewModel(application
             val next = if (state.selectedBucketIndex == index) null else index
             state.copy(selectedBucketIndex = next)
         }
-    }
-
-    fun selectAppFilter(filter: NetworkFilter) {
-        _uiState.update { it.copy(selectedAppFilter = filter) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

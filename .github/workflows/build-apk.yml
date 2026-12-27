@@ -64,11 +64,11 @@ jobs:
           body: |
             Unduh file **NetPulse-latest.apk** di bawah ini untuk langsung memasang aplikasi monitor lalu lintas WiFi & Data Seluler di HP Android Anda (Android 8.0+).
 
-            ### Fitur Utama
+            ### Yang Baru / Fitur Utama
+            - **Mode Aman (Bebas Blokir Restricted Setting)**: tidak lagi memakai izin sensitif *Akses Penggunaan* (`PACKAGE_USAGE_STATS`) — langsung jalan di Android 13/14/15/16!
+            - Menggunakan API resmi `TrafficStats` + database **SQLite lokal** dengan perekam latar belakang hemat baterai & deteksi *reboot* otomatis
             - Pemantauan kecepatan Download & Upload **real-time** dengan grafik gelombang
             - Statistik pemakaian **WiFi vs Data Seluler** per **Jam (24 jam)**, **Harian (7 hari)**, dan **Mingguan (8 minggu)**
-            - Grafik batang bertumpuk interaktif (ketuk batang untuk melihat rincian)
-            - Daftar **aplikasi paling boros kuota**
             - Tema **Gelap, Terang, dan Ikuti Sistem** (Material 3)
           files: |
             NetPulse-latest.apk

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +49,6 @@ import com.ibnushaq.netpulse.ui.components.InteractiveStackedBarChart
 import com.ibnushaq.netpulse.ui.components.LegendDot
 import com.ibnushaq.netpulse.ui.components.MiniRatioBar
 import com.ibnushaq.netpulse.ui.components.NetworkFilterRow
-import com.ibnushaq.netpulse.ui.components.PermissionBannerCard
 import com.ibnushaq.netpulse.ui.components.SegmentedPillSelector
 import com.ibnushaq.netpulse.ui.theme.LocalNetPulseColors
 
@@ -58,7 +58,6 @@ fun StatsScreen(
     onSelectPeriod: (StatsPeriod) -> Unit,
     onSelectFilter: (NetworkFilter) -> Unit,
     onSelectBucket: (Int?) -> Unit,
-    onGrantPermission: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,9 +111,29 @@ fun StatsScreen(
             }
         }
 
-        if (!state.hasUsagePermission) {
-            item {
-                PermissionBannerCard(onGrantClick = onGrantPermission)
+        // Subtle info note confirming safe local tracking
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.download.copy(alpha = if (colors.isDark) 0.10f else 0.08f))
+                    .border(1.dp, colors.download.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = colors.download,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Dicatat lokal & aman tanpa izin sensitif sejak ${FormatUtils.formatDateTime(state.trackingSinceMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -202,7 +221,6 @@ fun StatsScreen(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Interactive detail tooltip when a bar is tapped
                     AnimatedVisibility(visible = selectedBucket != null) {
                         selectedBucket?.let { bucket ->
                             SelectedBucketBanner(
@@ -267,7 +285,6 @@ fun StatsScreen(
             }
         }
 
-        // Detailed bucket rows (newest first)
         items(
             items = reversedBuckets,
             key = { "${state.selectedPeriod.name}_${it.startTime}" }

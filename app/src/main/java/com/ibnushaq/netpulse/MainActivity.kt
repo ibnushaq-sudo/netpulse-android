@@ -1,12 +1,14 @@
 package com.ibnushaq.netpulse
 
-import android.content.Intent
-import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -15,9 +17,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -35,13 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ibnushaq.netpulse.ui.NetPulseViewModel
-import com.ibnushaq.netpulse.ui.screens.AppsScreen
 import com.ibnushaq.netpulse.ui.screens.OverviewScreen
+import com.ibnushaq.netpulse.ui.screens.SettingsScreen
 import com.ibnushaq.netpulse.ui.screens.StatsScreen
 import com.ibnushaq.netpulse.ui.theme.LocalNetPulseColors
 import com.ibnushaq.netpulse.ui.theme.NetPulseTheme
@@ -49,7 +52,7 @@ import com.ibnushaq.netpulse.ui.theme.NetPulseTheme
 private enum class NetPulseTab(val label: String, val icon: ImageVector) {
     OVERVIEW("Beranda", Icons.Rounded.Speed),
     STATS("Statistik", Icons.Rounded.BarChart),
-    APPS("Aplikasi", Icons.Rounded.Apps)
+    SETTINGS("Pengaturan", Icons.Rounded.Tune)
 }
 
 class MainActivity : ComponentActivity() {
@@ -76,7 +79,29 @@ private fun NetPulseRootScreen(viewModel: NetPulseViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentTab by rememberSaveable { mutableStateOf(NetPulseTab.OVERVIEW) }
 
-    // Re-check Usage Access permission whenever user returns from Android Settings
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Start safe background monitor regardless of whether user shows the notification
+        viewModel.setBackgroundMonitorEnabled(true)
+    }
+
+    val toggleBackgroundMonitor: (Boolean) -> Unit = { enabled ->
+        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.setBackgroundMonitorEnabled(true)
+            }
+        } else {
+            viewModel.setBackgroundMonitorEnabled(enabled)
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -85,21 +110,6 @@ private fun NetPulseRootScreen(viewModel: NetPulseViewModel) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val openUsageSettings: () -> Unit = {
-        val specificIntent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
-        }
-        try {
-            context.startActivity(specificIntent)
-        } catch (_: Exception) {
-            try {
-                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            } catch (_: Exception) {
-                // Ignore if device has no settings handler
-            }
-        }
     }
 
     Scaffold(
@@ -151,8 +161,7 @@ private fun NetPulseRootScreen(viewModel: NetPulseViewModel) {
                 when (tab) {
                     NetPulseTab.OVERVIEW -> OverviewScreen(
                         state = state,
-                        onGrantPermission = openUsageSettings,
-                        onRefresh = { viewModel.refreshStats(includeApps = true) },
+                        onRefresh = { viewModel.refreshStats() },
                         onCycleTheme = viewModel::cycleThemeMode
                     )
                     NetPulseTab.STATS -> StatsScreen(
@@ -160,16 +169,14 @@ private fun NetPulseRootScreen(viewModel: NetPulseViewModel) {
                         onSelectPeriod = viewModel::selectPeriod,
                         onSelectFilter = viewModel::selectFilter,
                         onSelectBucket = viewModel::selectBucket,
-                        onGrantPermission = openUsageSettings,
-                        onRefresh = { viewModel.refreshStats(includeApps = false) }
+                        onRefresh = { viewModel.refreshStats() }
                     )
-                    NetPulseTab.APPS -> AppsScreen(
+                    NetPulseTab.SETTINGS -> SettingsScreen(
                         state = state,
-                        onSelectAppPeriod = viewModel::loadAppUsage,
-                        onSelectAppFilter = viewModel::selectAppFilter,
+                        onToggleBackgroundMonitor = toggleBackgroundMonitor,
+                        onToggleAutoStart = viewModel::setAutoStartOnBoot,
                         onSetThemeMode = viewModel::setThemeMode,
-                        onGrantPermission = openUsageSettings,
-                        onRefreshApps = { viewModel.loadAppUsage(state.selectedAppPeriod) }
+                        onResetHistory = viewModel::resetHistory
                     )
                 }
             }

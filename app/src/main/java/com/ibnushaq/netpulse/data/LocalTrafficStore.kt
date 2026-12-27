@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * Lightweight SharedPreferences store for user theme preference and live hourly deltas
- * so the current hour stays responsive even when Android batches NetworkStats writes.
+ * Lightweight SharedPreferences store for user preferences and the last TrafficStats
+ * boot-counter checkpoint so deltas are never lost or double-counted across restarts.
  */
 class LocalTrafficStore(context: Context) {
 
@@ -21,55 +21,78 @@ class LocalTrafficStore(context: Context) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
     }
 
-    fun addLiveDelta(
-        nowMs: Long,
-        wifiDelta: TrafficBytes,
-        mobileDelta: TrafficBytes
-    ) {
-        if (wifiDelta.totalBytes <= 0L && mobileDelta.totalBytes <= 0L) return
-        val hourKey = BucketAggregator.startOfHourMs(nowMs)
-        val storedHour = prefs.getLong(KEY_HOUR_START, -1L)
+    fun isBackgroundMonitorEnabled(): Boolean =
+        prefs.getBoolean(KEY_BG_MONITOR, true)
 
-        val editor = prefs.edit()
-        if (storedHour != hourKey) {
-            // Roll over to a fresh hour slot
-            editor.putLong(KEY_HOUR_START, hourKey)
-            editor.putLong(KEY_WIFI_RX, wifiDelta.rxBytes)
-            editor.putLong(KEY_WIFI_TX, wifiDelta.txBytes)
-            editor.putLong(KEY_MOBILE_RX, mobileDelta.rxBytes)
-            editor.putLong(KEY_MOBILE_TX, mobileDelta.txBytes)
-        } else {
-            editor.putLong(KEY_WIFI_RX, prefs.getLong(KEY_WIFI_RX, 0L) + wifiDelta.rxBytes)
-            editor.putLong(KEY_WIFI_TX, prefs.getLong(KEY_WIFI_TX, 0L) + wifiDelta.txBytes)
-            editor.putLong(KEY_MOBILE_RX, prefs.getLong(KEY_MOBILE_RX, 0L) + mobileDelta.rxBytes)
-            editor.putLong(KEY_MOBILE_TX, prefs.getLong(KEY_MOBILE_TX, 0L) + mobileDelta.txBytes)
-        }
-        editor.apply()
+    fun setBackgroundMonitorEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BG_MONITOR, enabled).apply()
     }
 
-    fun getCurrentHourWifi(): Pair<Long, TrafficBytes> {
-        val hourStart = prefs.getLong(KEY_HOUR_START, -1L)
-        return hourStart to TrafficBytes(
-            rxBytes = prefs.getLong(KEY_WIFI_RX, 0L),
-            txBytes = prefs.getLong(KEY_WIFI_TX, 0L)
+    fun isAutoStartOnBoot(): Boolean =
+        prefs.getBoolean(KEY_AUTO_START, true)
+
+    fun setAutoStartOnBoot(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_START, enabled).apply()
+    }
+
+    fun getTrackingSinceMs(): Long {
+        val existing = prefs.getLong(KEY_TRACKING_SINCE, 0L)
+        if (existing > 0L) return existing
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong(KEY_TRACKING_SINCE, now).apply()
+        return now
+    }
+
+    fun resetTrackingSinceMs() {
+        prefs.edit()
+            .putLong(KEY_TRACKING_SINCE, System.currentTimeMillis())
+            .remove(KEY_LAST_TIMESTAMP)
+            .remove(KEY_LAST_ELAPSED)
+            .remove(KEY_LAST_TOTAL_RX)
+            .remove(KEY_LAST_TOTAL_TX)
+            .remove(KEY_LAST_MOBILE_RX)
+            .remove(KEY_LAST_MOBILE_TX)
+            .apply()
+    }
+
+    @Synchronized
+    fun getLastSnapshot(): BootCounterSnapshot? {
+        val ts = prefs.getLong(KEY_LAST_TIMESTAMP, -1L)
+        if (ts <= 0L) return null
+        return BootCounterSnapshot(
+            timestampMs = ts,
+            elapsedRealtimeMs = prefs.getLong(KEY_LAST_ELAPSED, 0L),
+            totalRx = prefs.getLong(KEY_LAST_TOTAL_RX, 0L),
+            totalTx = prefs.getLong(KEY_LAST_TOTAL_TX, 0L),
+            mobileRx = prefs.getLong(KEY_LAST_MOBILE_RX, 0L),
+            mobileTx = prefs.getLong(KEY_LAST_MOBILE_TX, 0L)
         )
     }
 
-    fun getCurrentHourMobile(): Pair<Long, TrafficBytes> {
-        val hourStart = prefs.getLong(KEY_HOUR_START, -1L)
-        return hourStart to TrafficBytes(
-            rxBytes = prefs.getLong(KEY_MOBILE_RX, 0L),
-            txBytes = prefs.getLong(KEY_MOBILE_TX, 0L)
-        )
+    @Synchronized
+    fun saveLastSnapshot(snapshot: BootCounterSnapshot) {
+        prefs.edit()
+            .putLong(KEY_LAST_TIMESTAMP, snapshot.timestampMs)
+            .putLong(KEY_LAST_ELAPSED, snapshot.elapsedRealtimeMs)
+            .putLong(KEY_LAST_TOTAL_RX, snapshot.totalRx)
+            .putLong(KEY_LAST_TOTAL_TX, snapshot.totalTx)
+            .putLong(KEY_LAST_MOBILE_RX, snapshot.mobileRx)
+            .putLong(KEY_LAST_MOBILE_TX, snapshot.mobileTx)
+            .apply()
     }
 
     companion object {
-        private const val PREFS_NAME = "netpulse_store"
+        private const val PREFS_NAME = "netpulse_store_v2"
         private const val KEY_THEME = "theme_mode"
-        private const val KEY_HOUR_START = "live_hour_start"
-        private const val KEY_WIFI_RX = "live_wifi_rx"
-        private const val KEY_WIFI_TX = "live_wifi_tx"
-        private const val KEY_MOBILE_RX = "live_mobile_rx"
-        private const val KEY_MOBILE_TX = "live_mobile_tx"
+        private const val KEY_BG_MONITOR = "bg_monitor_enabled"
+        private const val KEY_AUTO_START = "auto_start_boot"
+        private const val KEY_TRACKING_SINCE = "tracking_since_ms"
+
+        private const val KEY_LAST_TIMESTAMP = "last_sample_ts"
+        private const val KEY_LAST_ELAPSED = "last_sample_elapsed"
+        private const val KEY_LAST_TOTAL_RX = "last_total_rx"
+        private const val KEY_LAST_TOTAL_TX = "last_total_tx"
+        private const val KEY_LAST_MOBILE_RX = "last_mobile_rx"
+        private const val KEY_LAST_MOBILE_TX = "last_mobile_tx"
     }
 }

@@ -16,16 +16,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -50,14 +51,13 @@ import com.ibnushaq.netpulse.ui.components.GlassCard
 import com.ibnushaq.netpulse.ui.components.LegendDot
 import com.ibnushaq.netpulse.ui.components.LiveSpeedSparkline
 import com.ibnushaq.netpulse.ui.components.NetworkSplitDonut
-import com.ibnushaq.netpulse.ui.components.PermissionBannerCard
+import com.ibnushaq.netpulse.ui.components.SafeModeChip
 import com.ibnushaq.netpulse.ui.theme.LocalNetPulseColors
 import kotlin.math.roundToInt
 
 @Composable
 fun OverviewScreen(
     state: NetPulseUiState,
-    onGrantPermission: () -> Unit,
     onRefresh: () -> Unit,
     onCycleTheme: () -> Unit,
     modifier: Modifier = Modifier
@@ -149,18 +149,19 @@ fun OverviewScreen(
             }
         }
 
-        // Connection Status Pill
+        // Connection Status Pill + Safe Mode verified badge
         item {
-            ConnectionStatusPill(
-                type = state.live.connectionType,
-                label = state.live.networkLabel
-            )
-        }
-
-        // Permission banner (only when not granted)
-        if (!state.hasUsagePermission) {
-            item {
-                PermissionBannerCard(onGrantClick = onGrantPermission)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ConnectionStatusPill(
+                    type = state.live.connectionType,
+                    label = state.live.networkLabel,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                SafeModeChip()
             }
         }
 
@@ -233,7 +234,6 @@ fun OverviewScreen(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // Download & Upload speed pills
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -282,7 +282,7 @@ fun OverviewScreen(
             }
         }
 
-        // Today Summary Donut Card
+        // Today Summary Donut Card (recorded safely via TrafficStats + local SQLite)
         item {
             GlassCard {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -292,7 +292,7 @@ fun OverviewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Penggunaan Hari Ini",
+                            text = "Tercatat Hari Ini",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -307,7 +307,7 @@ fun OverviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = if (isUp) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                                    imageVector = if (isUp) Icons.AutoMirrored.Rounded.TrendingUp else Icons.AutoMirrored.Rounded.TrendingDown,
                                     contentDescription = null,
                                     tint = trendColor,
                                     modifier = Modifier.size(14.dp)
@@ -319,6 +319,12 @@ fun OverviewScreen(
                                     color = trendColor
                                 )
                             }
+                        } else if (state.isServiceRunning) {
+                            Text(
+                                text = "● Merekam otomatis",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.download
+                            )
                         }
                     }
 
@@ -365,14 +371,14 @@ fun OverviewScreen(
             }
         }
 
-        // Side-by-side WiFi & Data detail cards
+        // Side-by-side WiFi & Data detail cards (today)
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 NetworkDetailTile(
-                    title = "WiFi",
+                    title = "WiFi Hari Ini",
                     total = FormatUtils.formatBytes(state.todaySummary.wifi.totalBytes),
                     rx = FormatUtils.formatBytes(state.todaySummary.wifi.rxBytes),
                     tx = FormatUtils.formatBytes(state.todaySummary.wifi.txBytes),
@@ -381,7 +387,7 @@ fun OverviewScreen(
                     modifier = Modifier.weight(1f)
                 )
                 NetworkDetailTile(
-                    title = "Data Seluler",
+                    title = "Data Hari Ini",
                     total = FormatUtils.formatBytes(state.todaySummary.mobile.totalBytes),
                     rx = FormatUtils.formatBytes(state.todaySummary.mobile.rxBytes),
                     tx = FormatUtils.formatBytes(state.todaySummary.mobile.txBytes),
@@ -392,7 +398,60 @@ fun OverviewScreen(
             }
         }
 
-        // Active live session card (works even without Usage Access!)
+        // Total Since Boot card (instant real data from Android kernel TrafficStats — zero permission!)
+        item {
+            GlassCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Memory,
+                                contentDescription = null,
+                                tint = colors.wifi,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text(
+                                text = "Total Sejak HP Nyala",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Uptime ${FormatUtils.formatDuration(state.live.bootTotals.uptimeMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SessionPill(
+                            label = "WiFi (Boot)",
+                            value = FormatUtils.formatBytes(state.live.bootTotals.wifi.totalBytes),
+                            sub = "↓ ${FormatUtils.formatBytesCompact(state.live.bootTotals.wifi.rxBytes)}  ↑ ${FormatUtils.formatBytesCompact(state.live.bootTotals.wifi.txBytes)}",
+                            accent = colors.wifi,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SessionPill(
+                            label = "Data (Boot)",
+                            value = FormatUtils.formatBytes(state.live.bootTotals.mobile.totalBytes),
+                            sub = "↓ ${FormatUtils.formatBytesCompact(state.live.bootTotals.mobile.rxBytes)}  ↑ ${FormatUtils.formatBytesCompact(state.live.bootTotals.mobile.txBytes)}",
+                            accent = colors.mobile,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Active live session card
         item {
             GlassCard {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -402,7 +461,7 @@ fun OverviewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Sesi Aktif Aplikasi",
+                            text = "Sesi Aplikasi Saat Ini",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -415,17 +474,19 @@ fun OverviewScreen(
                     Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SessionPill(
                             label = "WiFi Sesi Ini",
                             value = FormatUtils.formatBytes(state.live.sessionWifi.totalBytes),
+                            sub = "↓ ${FormatUtils.formatBytesCompact(state.live.sessionWifi.rxBytes)}  ↑ ${FormatUtils.formatBytesCompact(state.live.sessionWifi.txBytes)}",
                             accent = colors.wifi,
                             modifier = Modifier.weight(1f)
                         )
                         SessionPill(
                             label = "Data Sesi Ini",
                             value = FormatUtils.formatBytes(state.live.sessionMobile.totalBytes),
+                            sub = "↓ ${FormatUtils.formatBytesCompact(state.live.sessionMobile.rxBytes)}  ↑ ${FormatUtils.formatBytesCompact(state.live.sessionMobile.txBytes)}",
                             accent = colors.mobile,
                             modifier = Modifier.weight(1f)
                         )
@@ -604,6 +665,7 @@ private fun NetworkDetailTile(
 private fun SessionPill(
     label: String,
     value: String,
+    sub: String,
     accent: Color,
     modifier: Modifier = Modifier
 ) {
@@ -617,13 +679,24 @@ private fun SessionPill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
         )
         Spacer(Modifier.height(2.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = accent
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = sub,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

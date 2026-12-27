@@ -1,66 +1,69 @@
 # NetPulse — Monitor Lalu Lintas WiFi & Data (Android)
 
-Aplikasi Android modern dan sederhana untuk memantau lalu lintas **WiFi** dan **Data Seluler** secara **real-time** serta menyajikan statistik pemakaian **per Jam**, **Harian**, dan **Mingguan**.
-
-Dibangun secara native menggunakan **Kotlin**, **Jetpack Compose**, dan **Material 3** sehingga ringan, cepat, dan hemat baterai.
+Aplikasi Android modern, ringan, dan **aman** untuk memantau lalu lintas **WiFi** dan **Data Seluler** secara **real-time** serta menyajikan statistik pemakaian **per Jam**, **Harian**, dan **Mingguan** — **tanpa izin sensitif (*Akses Penggunaan*) dan bebas blokir *Restricted Setting* di Android 13/14/15/16!**
 
 ---
 
 ## Unduh APK
 
-[![Download APK](https://img.shields.io/badge/Download-NetPulse%20APK-06B6D4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ibnushaq-sudo/netpulse-android/releases/latest)
+[![Download APK](https://img.shields.io/badge/Download-NetPulse%20v1.1.0-06B6D4?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ibnushaq-sudo/netpulse-android/releases/latest)
 
 1. Buka halaman **[Releases](https://github.com/ibnushaq-sudo/netpulse-android/releases/latest)**
-2. Unduh file **`NetPulse-v1.0.0-release.apk`**
-3. Buka file APK di HP Android Anda (izinkan *Pasang aplikasi dari sumber tidak dikenal* jika diminta)
-4. Selesai! Bisa langsung digunakan untuk Android **8.0 (Oreo)** ke atas
+2. Unduh file **`NetPulse-v1.1.0-release.apk`** (atau **`NetPulse-latest.apk`**)
+3. Buka file APK di HP Android Anda (izinkan *Pasang dari sumber tidak dikenal* jika diminta)
+4. Langsung pakai — **tidak perlu membuka Akses Penggunaan atau izin berisiko lainnya!**
 
-> **Catatan keamanan:** APK rilis langsung ini ditandatangani dengan *debug/sideload signing key* Android agar dapat langsung dipasang tanpa error *unsigned package*. Jika ingin didistribusikan ke Google Play Store, ganti konfigurasi signing dengan keystore rilis pribadi Anda.
+---
+
+## Mengapa NetPulse v1.1.0 Lebih Aman?
+
+Pada Android 13+, aplikasi yang dipasang lewat file APK diblokir dari izin sensitif seperti **`PACKAGE_USAGE_STATS` (*Apps with access to usage*)** dengan pesan *"Controlled by restricted setting / App was denied access"*.
+
+Mulai **v1.1.0**, NetPulse **menghapus sepenuhnya** izin `PACKAGE_USAGE_STATS` dan `QUERY_ALL_PACKAGES`, lalu beralih ke metode yang **100% aman dan ramah privasi**:
+
+- Menggunakan API resmi kernel Android **`TrafficStats`** (hanya membaca total byte perangkat — **tidak bisa** melihat aplikasi apa yang Anda buka, layar, atau info finansial).
+- Menyimpan riwayat per jam, harian, dan mingguan ke **database SQLite lokal** di dalam HP Anda.
+- Dilengkapi **layanan latar belakang hemat baterai (`TrafficMonitorService`)** yang merekam pemakaian 24/7 dan mendeteksi *reboot* HP secara otomatis agar data tidak hilang atau terhitung ganda.
+- Bahkan saat aplikasi ditutup, selisih trafik sejak checkpoint terakhir tetap dihitung otomatis ketika aplikasi dibuka kembali.
 
 ---
 
 ## Fitur Utama
 
 - **Beranda (Live Monitor)**
-  - Kecepatan **Download & Upload real-time** (`B/s`, `KB/s`, `MB/s`) menggunakan `TrafficStats`
-  - Grafik **sparkline** halus untuk 30 detik terakhir
-  - Indikator status koneksi aktif (**WiFi**, **Data Seluler**, **Offline**) beserta estimasi bandwidth
-  - Ringkasan pemakaian **Hari Ini** dengan diagram *donut* perbandingan WiFi vs Data & tren dibanding kemarin
-  - Penghitung **Sesi Aktif** yang langsung berjalan bahkan sebelum izin tambahan diberikan
+  - Kecepatan **Download & Upload real-time** (`B/s`, `KB/s`, `MB/s`) dengan grafik *sparkline* 30 detik terakhir
+  - Indikator koneksi aktif (**WiFi**, **Data Seluler**, **Offline**) + badge **Mode Aman**
+  - Diagram *donut* pemakaian **Tercatat Hari Ini** (WiFi vs Data) dan tren dibanding kemarin
+  - **Total Sejak HP Nyala (Boot)** + uptime dan **Sesi Aplikasi Saat Ini**
 
 - **Statistik (Jam / Harian / Mingguan)**
   - **Per Jam** — 24 jam terakhir
   - **Harian** — 7 hari terakhir
   - **Mingguan** — 8 minggu terakhir
-  - Filter cepat: **Semua** | **WiFi** | **Data**
-  - Grafik batang bertumpuk interaktif — **ketuk batang mana saja** untuk melihat rincian *Download*, *Upload*, *WiFi*, dan *Data*
-  - Ringkasan **Total**, **Rata-rata**, **Puncak**, dan **Rincian Waktu** lengkap
+  - Filter cepat: **Semua | WiFi | Data**
+  - Grafik batang bertumpuk interaktif (ketuk batang untuk melihat rincian *Download*, *Upload*, *WiFi*, dan *Data*)
 
-- **Aplikasi & Pengaturan**
-  - Daftar **aplikasi dengan pemakaian data terbesar** (Hari Ini, 7 Hari, 30 Hari) lengkap dengan ikon dan rasio WiFi vs Data
+- **Pengaturan & Privasi**
+  - Ringkasan pemakaian **30 hari terakhir**
+  - Kontrol **Rekam Statistik 24/7** & **Aktif Saat HP Menyala**
   - Pilihan tema tampilan: **Gelap**, **Terang**, dan **Ikuti Sistem**
-  - Status izin **Akses Penggunaan** dan informasi versi aplikasi
+  - Tombol **Reset Riwayat Lokal**
 
 ---
 
-## Izin yang Dibutuhkan
+## Izin Aplikasi (Semua Non-Sensitif)
 
-- `ACCESS_NETWORK_STATE` & `ACCESS_WIFI_STATE`: mendeteksi jenis jaringan aktif (WiFi / Data Seluler).
-- `PACKAGE_USAGE_STATS` (**Akses Penggunaan**): diperlukan oleh Android untuk membaca statistik riwayat lalu lintas per jam, harian, mingguan, dan per aplikasi melalui `NetworkStatsManager`.
-  - Anda cukup menekan tombol **"Buka Pengaturan Izin"** di dalam aplikasi dan mengaktifkan **NetPulse**.
-- `QUERY_ALL_PACKAGES`: menampilkan nama dan ikon aplikasi pada daftar konsumsi data per aplikasi.
-
-*NetPulse tidak mengirim data pribadi Anda ke server mana pun — seluruh statistik diproses langsung secara lokal di perangkat Anda.*
+| Izin | Fungsi |
+| --- | --- |
+| `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` | Mendeteksi status koneksi aktif (WiFi / Data Seluler). |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | Layanan perekam latar belakang hemat baterai (bisa dimatikan kapan saja). |
+| `POST_NOTIFICATIONS` *(opsional)* | Menampilkan notifikasi kecepatan real-time di bilah notifikasi. |
+| `RECEIVE_BOOT_COMPLETED` | Melanjutkan perekaman otomatis setelah HP restart jika fitur diaktifkan. |
 
 ---
 
 ## Build dari Source
 
-### Prasyarat
-- JDK 17+
-- Android SDK Platform 35
-
-### Perintah Build
 ```bash
 # Jalankan unit test
 ./gradlew testReleaseUnitTest
@@ -69,29 +72,4 @@ Dibangun secara native menggunakan **Kotlin**, **Jetpack Compose**, dan **Materi
 ./gradlew assembleRelease
 ```
 
-Hasil APK akan tersedia di:
-```
-app/build/outputs/apk/release/NetPulse-v1.0.0-release.apk
-```
-
----
-
-## Struktur Proyek
-
-```text
-app/src/main/java/com/ibnushaq/netpulse/
-├── MainActivity.kt                  # Navigasi utama & launcher izin
-├── NetPulseApp.kt                   # Inisialisasi store, monitor & repository
-├── data/
-│   ├── Models.kt                    # Data models & UI state
-│   ├── FormatUtils.kt               # Format byte, kecepatan & tanggal (ID)
-│   ├── BucketAggregator.kt          # Agregasi bucket jam/hari/minggu (unit-tested)
-│   ├── LocalTrafficStore.kt         # Cache delta jam aktif & preferensi tema
-│   ├── TrafficMonitor.kt            # Monitor real-time TrafficStats
-│   └── NetworkStatsRepository.kt    # Query NetworkStatsManager (riwayat & per-app)
-└── ui/
-    ├── NetPulseViewModel.kt         # Pengelola StateFlow & refresh otomatis
-    ├── theme/                       # Palet warna modern & tema Material 3
-    ├── components/                  # Grafik Canvas interaktif & komponen reusable
-    └── screens/                     # Beranda, Statistik, Aplikasi & Pengaturan
-```
+File APK akan dihasilkan di `app/build/outputs/apk/release/NetPulse-v1.1.0-release.apk`.

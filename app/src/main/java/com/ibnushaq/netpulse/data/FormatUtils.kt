@@ -92,4 +92,21 @@ object FormatUtils {
         val inclusiveEnd = (endMs - 1000L).coerceAtLeast(startMs)
         return "${fmt.format(Date(startMs))} - ${fmt.format(Date(inclusiveEnd))}"
     }
+
+    fun formatDateTime(timestampMs: Long): String {
+        if (timestampMs <= 0L) return "-"
+        return SimpleDateFormat("d MMM yyyy, HH:mm", localeId).format(Date(timestampMs))
+    }
+
+    fun formatDuration(durationMs: Long): String {
+        val totalMinutes = (durationMs / 60_000L).coerceAtLeast(0L)
+        val days = totalMinutes / (24L * 60L)
+        val hours = (totalMinutes % (24L * 60L)) / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            days > 0 -> "${days}h ${hours}j"
+            hours > 0 -> "${hours}j ${minutes}m"
+            else -> "${minutes}m"
+        }
+    }
 }
