@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle outer signal ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28 A26,26 0 0,1 80,54"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#22D3EE"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,80 A26,26 0 0,1 28,54"
+        android:strokeAlpha="0.35"
+        android:strokeColor="#A78BFA"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.5" />
+
+    <!-- Stylized network pulse wave -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,56 L36,56 L43,36 L52,72 L60,44 L66,58 L72,56 L84,56"
+        android:strokeColor="#22D3EE"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.5" />
+
+    <!-- Dual accent nodes -->
+    <path
+        android:fillColor="#A78BFA"
+        android:pathData="M74,34 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M34,74 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>

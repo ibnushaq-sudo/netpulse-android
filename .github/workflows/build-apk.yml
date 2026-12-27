@@ -1,0 +1,71 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testReleaseUnitTest --stacktrace
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Rename APK asset
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Found APK: $APK_PATH"
+          ls -lh "$APK_PATH"
+          cp "$APK_PATH" NetPulse-latest.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulse-APK
+          path: NetPulse-latest.apk
+          retention-days: 90
+
+      - name: Publish GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "NetPulse ${{ github.ref_name }}"
+          body: |
+            Unduh file **NetPulse-latest.apk** di bawah ini untuk langsung memasang aplikasi monitor lalu lintas WiFi & Data Seluler di HP Android Anda (Android 8.0+).
+
+            ### Fitur Utama
+            - Pemantauan kecepatan Download & Upload **real-time** dengan grafik gelombang
+            - Statistik pemakaian **WiFi vs Data Seluler** per **Jam (24 jam)**, **Harian (7 hari)**, dan **Mingguan (8 minggu)**
+            - Grafik batang bertumpuk interaktif (ketuk batang untuk melihat rincian)
+            - Daftar **aplikasi paling boros kuota**
+            - Tema **Gelap, Terang, dan Ikuti Sistem** (Material 3)
+          files: |
+            NetPulse-latest.apk
+            app/build/outputs/apk/release/*.apk
